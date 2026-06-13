@@ -8,7 +8,6 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -18,6 +17,8 @@ import * as Haptics from "expo-haptics";
 
 import SafeScreen from "@/components/layout/SafeScreen";
 import Icon from "@/components/ui/Icon";
+import AnimatedPressable from "@/components/ui/Pressable";
+import { EASING } from "@/constants/motion";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
 import { RADIUS, SPACING } from "@/constants/spacing";
@@ -210,7 +211,7 @@ export default function BreathingScreen() {
 
     breathScale.value = withTiming(currentPhase.targetScale, {
       duration: currentPhase.durationMs,
-      easing: Easing.inOut(Easing.cubic),
+      easing: EASING.emphasized,
     });
 
     const phaseTimeout = setTimeout(() => {
@@ -299,10 +300,10 @@ export default function BreathingScreen() {
           justifyContent: "space-between",
         }}
       >
-        <Pressable
+        <AnimatedPressable
           onPress={handleClose}
+          haptic="none"
           hitSlop={12}
-          accessibilityRole="button"
           accessibilityLabel="Close breathing studio"
           style={{
             width: 36,
@@ -312,7 +313,7 @@ export default function BreathingScreen() {
           }}
         >
           <Icon name="ChevronLeft" size="lg" color={colors.textHigh} />
-        </Pressable>
+        </AnimatedPressable>
         <Text variant="h2" color={colors.textHigh}>
           Breath Studio
         </Text>
@@ -370,7 +371,7 @@ export default function BreathingScreen() {
               accessibilityLabel={`${t.name}, ${t.shortDescription}`}
               accessibilityState={{ selected: isSelected }}
               style={{
-                width: 180,
+                width: 200,
                 padding: SPACING.md,
                 borderRadius: RADIUS.lg,
                 backgroundColor: isSelected
@@ -399,7 +400,7 @@ export default function BreathingScreen() {
               <Text
                 variant="caption"
                 color={colors.textMid}
-                numberOfLines={2}
+                numberOfLines={3}
               >
                 {t.shortDescription}
               </Text>
@@ -466,7 +467,7 @@ export default function BreathingScreen() {
                 accessibilityState={{ selected: isActive }}
                 style={{
                   flex: 1,
-                  paddingHorizontal: SPACING.md,
+                  paddingHorizontal: SPACING.sm,
                   paddingVertical: SPACING.sm + 2,
                   borderRadius: RADIUS.full,
                   alignItems: "center",
@@ -482,6 +483,9 @@ export default function BreathingScreen() {
                 <Text
                   variant="bodySm"
                   color={isActive ? colors.accentPrimary : colors.textMid}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
                 >
                   {lvlData.label}
                 </Text>

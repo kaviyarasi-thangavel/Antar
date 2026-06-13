@@ -10,6 +10,11 @@ export interface MoodLog {
   photo_url: string | null;
   completed_actions: string[];
   created_at: string;
+  /**
+   * Client-only flag. Set on optimistic entries that were logged offline and
+   * are still waiting in the local sync queue. Supabase never returns this.
+   */
+  pending?: boolean;
 }
 
 export async function logMood(
@@ -17,6 +22,7 @@ export async function logMood(
   moodId: MoodId,
   note?: string | null,
   completedActions?: string[],
+  createdAt?: string,
 ): Promise<{ log: MoodLog | null; error: unknown }> {
   const { data, error } = await supabase
     .from("mood_logs")
@@ -25,6 +31,10 @@ export async function logMood(
       mood_id: moodId,
       note: note || null,
       completed_actions: completedActions || [],
+      // Offline check-ins pass their original capture time so a mood logged at
+      // night and synced later keeps its real date. Online writes omit this and
+      // let the column default (now()) apply.
+      ...(createdAt ? { created_at: createdAt } : {}),
     })
     .select()
     .single();

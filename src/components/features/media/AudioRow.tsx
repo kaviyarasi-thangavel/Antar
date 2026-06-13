@@ -1,15 +1,12 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, View } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 
 import Icon from "@/components/ui/Icon";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
+import { usePressScale } from "@/hooks/usePressScale";
 import { RADIUS, SPACING } from "@/constants/spacing";
 import { usePlayerStore } from "@/stores/playerStore";
 import type { Recommendation } from "@/lib/recommendations/content";
@@ -26,19 +23,13 @@ function safeHaptic(impact: () => Promise<unknown>): void {
 
 export default function AudioRow({ recommendation, onPress }: AudioRowProps) {
   const { colors } = useTheme();
-  const scale = useSharedValue(1);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
+  // Broken-thumbnail fallback → coverColor placeholder (keyed on the uri).
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const showImage =
+    !!recommendation.coverImage && failedUri !== recommendation.coverImage;
 
-  const handlePressIn = useCallback(() => {
-    scale.value = withTiming(0.98, { duration: 100 });
-  }, [scale]);
-
-  const handlePressOut = useCallback(() => {
-    scale.value = withTiming(1, { duration: 100 });
-  }, [scale]);
+  const { animatedStyle, onPressIn, onPressOut } = usePressScale({ to: 0.98 });
 
   const handlePress = useCallback(() => {
     safeHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
@@ -56,8 +47,8 @@ export default function AudioRow({ recommendation, onPress }: AudioRowProps) {
     <Animated.View style={animatedStyle}>
       <Pressable
         onPress={handlePress}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
+        onPressIn={onPressIn}
+        onPressOut={onPressOut}
         accessibilityRole="button"
         accessibilityLabel={`${showPause ? "Pause" : "Play"} ${recommendation.title}, ${recommendation.duration}`}
         accessibilityState={{ selected: isThisTrack }}
@@ -86,11 +77,12 @@ export default function AudioRow({ recommendation, onPress }: AudioRowProps) {
             backgroundColor: recommendation.coverColor,
           }}
         >
-          {recommendation.coverImage ? (
+          {showImage ? (
             <Image
-              source={{ uri: recommendation.coverImage }}
+              source={{ uri: recommendation.coverImage! }}
               style={StyleSheet.absoluteFillObject}
               resizeMode="cover"
+              onError={() => setFailedUri(recommendation.coverImage ?? null)}
             />
           ) : null}
           <View
@@ -98,7 +90,7 @@ export default function AudioRow({ recommendation, onPress }: AudioRowProps) {
               StyleSheet.absoluteFillObject,
               {
                 backgroundColor: recommendation.coverColor,
-                opacity: recommendation.coverImage ? 0.25 : 1,
+                opacity: showImage ? 0.25 : 1,
                 alignItems: "center",
                 justifyContent: "center",
               },

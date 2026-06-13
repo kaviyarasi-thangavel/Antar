@@ -13,12 +13,13 @@ import Svg, { Circle, Defs, RadialGradient, Rect, Stop } from "react-native-svg"
 import { Leaf, Moon } from "lucide-react-native";
 
 import useTheme from "@/hooks/useTheme";
+import { EASING } from "@/constants/motion";
 
 interface SplashViewProps {
   onComplete: () => void;
 }
 
-const SPLASH_DURATION_MS = 4000;
+const SPLASH_DURATION_MS = 2500;
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get("window");
 
 const OUTER_SIZE = 144;
@@ -46,19 +47,19 @@ export default function SplashView({ onComplete }: SplashViewProps) {
   useEffect(() => {
     logoOpacity.value = withTiming(1, {
       duration: 800,
-      easing: Easing.out(Easing.cubic),
+      easing: EASING.standard,
     });
     logoScale.value = withTiming(1, {
       duration: 800,
-      easing: Easing.out(Easing.cubic),
+      easing: EASING.standard,
     });
     textOpacity.value = withDelay(
       400,
-      withTiming(1, { duration: 600, easing: Easing.out(Easing.cubic) }),
+      withTiming(1, { duration: 600, easing: EASING.standard }),
     );
     privacyOpacity.value = withDelay(
       900,
-      withTiming(1, { duration: 600, easing: Easing.out(Easing.cubic) }),
+      withTiming(1, { duration: 600, easing: EASING.standard }),
     );
 
     glowOpacity.value = withRepeat(
@@ -71,12 +72,12 @@ export default function SplashView({ onComplete }: SplashViewProps) {
     );
 
     outerArcRotation.value = withRepeat(
-      withTiming(360, { duration: 8000, easing: Easing.linear }),
+      withTiming(360, { duration: 8000, easing: EASING.linear }),
       -1,
       false,
     );
     innerArcRotation.value = withRepeat(
-      withTiming(-360, { duration: 10000, easing: Easing.linear }),
+      withTiming(-360, { duration: 10000, easing: EASING.linear }),
       -1,
       false,
     );

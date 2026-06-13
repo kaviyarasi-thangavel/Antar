@@ -5,6 +5,9 @@ import YoutubePlayer from "react-native-youtube-iframe";
 import Icon from "@/components/ui/Icon";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
+import { useIsOffline } from "@/stores/networkStore";
+import { MEDIA_COPY } from "@/constants/mediaCopy";
+import { classifyMediaError } from "@/lib/utils/mediaError";
 import { RADIUS, SPACING } from "@/constants/spacing";
 import type { Recommendation } from "@/lib/recommendations/content";
 
@@ -18,7 +21,15 @@ export default function VideoPlayer({
   onClose,
 }: VideoPlayerProps) {
   const { colors } = useTheme();
+  const isOffline = useIsOffline();
   const [playerError, setPlayerError] = useState(false);
+
+  // Same isOffline-primary rule as audio: offline → network copy; online +
+  // playback failed → the video itself is unavailable.
+  const fallbackMessage =
+    classifyMediaError(null, isOffline) === "network"
+      ? MEDIA_COPY.network
+      : MEDIA_COPY.videoUnavailable;
 
   const screenWidth = Dimensions.get("window").width;
   const playerWidth = screenWidth - SPACING["2xl"] * 2;
@@ -68,10 +79,15 @@ export default function VideoPlayer({
                 variant="bodyEmphasis"
                 color="#FFFFFF"
                 numberOfLines={1}
+                style={{
+                  textShadowColor: "rgba(0,0,0,0.6)",
+                  textShadowOffset: { width: 0, height: 1 },
+                  textShadowRadius: 3,
+                }}
               >
                 {recommendation.title}
               </Text>
-              <Text variant="caption" color="rgba(255,255,255,0.6)">
+              <Text variant="caption" color="rgba(255,255,255,0.75)">
                 {recommendation.duration}
               </Text>
             </View>
@@ -125,7 +141,7 @@ export default function VideoPlayer({
                   align="center"
                   style={{ marginTop: SPACING.sm }}
                 >
-                  Couldn't play here.
+                  {fallbackMessage}
                 </Text>
                 <Pressable
                   onPress={handleOpenExternal}

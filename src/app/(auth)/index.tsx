@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { Pressable, View } from "react-native";
+import NetInfo from "@react-native-community/netinfo";
 
 import SafeScreen from "@/components/layout/SafeScreen";
 import Button from "@/components/ui/Button";
+import CheckNetwork from "@/components/ui/CheckNetwork";
 import Icon from "@/components/ui/Icon";
 import Input from "@/components/ui/Input";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
+import { useIsOffline } from "@/stores/networkStore";
 import { FONTS } from "@/constants/typography";
 import { RADIUS, SPACING } from "@/constants/spacing";
 import {
@@ -37,6 +40,7 @@ function friendlyAuthError(message: string): string {
 
 export default function AuthScreen() {
   const { colors } = useTheme();
+  const isOffline = useIsOffline();
 
   const [mode, setMode] = useState<Mode>("login");
   const [name, setName] = useState("");
@@ -162,6 +166,16 @@ export default function AuthScreen() {
         </Text>
       </View>
 
+      {isOffline ? (
+        <CheckNetwork
+          title="Let's connect first"
+          subtitle="Antar needs internet just once to set up your space within."
+          onRetry={() => {
+            void NetInfo.refresh();
+          }}
+        />
+      ) : (
+      <>
       <View
         style={{
           marginTop: SPACING["2xl"],
@@ -369,6 +383,8 @@ export default function AuthScreen() {
           </Text>
         </Text>
       </Pressable>
+      </>
+      )}
     </SafeScreen>
   );
 }

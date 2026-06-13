@@ -31,26 +31,18 @@ export default function FullscreenPlayer() {
 
   const [isDragging, setIsDragging] = useState(false);
   const [dragValue, setDragValue] = useState(0);
+  const [failedUri, setFailedUri] = useState<string | null>(null);
 
   const closeFullscreen = () => usePlayerStore.getState().closeFullscreen();
 
-  if (!currentTrack) {
-    return (
-      <Modal
-        animationType="slide"
-        presentationStyle="fullScreen"
-        transparent={false}
-        visible={isFullscreenOpen}
-        onRequestClose={closeFullscreen}
-      >
-        <View style={{ flex: 1, backgroundColor: colors.bgBase }} />
-      </Modal>
-    );
-  }
+  // No track → render nothing rather than a blank modal. A failed load clears
+  // currentTrack and closes fullscreen, so this also avoids a stuck empty screen.
+  if (!currentTrack) return null;
 
   const coverColor = currentTrack.coverColor || colors.bgSurface2;
   const coverDarker = darken(coverColor, 0.2);
   const coverImage = currentTrack.coverImage;
+  const showImage = !!coverImage && failedUri !== coverImage;
   const displayedPositionMs = isDragging ? dragValue : positionMs;
 
   return (
@@ -127,11 +119,12 @@ export default function FullscreenPlayer() {
                 backgroundColor: coverDarker,
               }}
             >
-              {coverImage ? (
+              {showImage ? (
                 <Image
-                  source={{ uri: coverImage }}
+                  source={{ uri: coverImage! }}
                   style={StyleSheet.absoluteFillObject}
                   resizeMode="cover"
+                  onError={() => setFailedUri(coverImage ?? null)}
                 />
               ) : null}
               <View
@@ -139,7 +132,7 @@ export default function FullscreenPlayer() {
                   StyleSheet.absoluteFillObject,
                   {
                     backgroundColor: coverDarker,
-                    opacity: coverImage ? 0.4 : 1,
+                    opacity: showImage ? 0.4 : 1,
                   },
                 ]}
               />

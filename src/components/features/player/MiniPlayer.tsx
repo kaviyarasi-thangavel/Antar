@@ -1,6 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Image, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { usePathname } from "expo-router";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -20,6 +21,7 @@ const TAB_BAR_HEIGHT = 64;
 export default function MiniPlayer() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const pathname = usePathname();
 
   const isMiniVisible = usePlayerStore((s) => s.isMiniVisible);
   const currentTrack = usePlayerStore((s) => s.currentTrack);
@@ -27,7 +29,13 @@ export default function MiniPlayer() {
   const positionMs = usePlayerStore((s) => s.positionMs);
   const durationMs = usePlayerStore((s) => s.durationMs);
   const lastError = usePlayerStore((s) => s.lastError);
+  const lastErrorKey = usePlayerStore((s) => s.lastErrorKey);
   const clearError = usePlayerStore((s) => s.clearError);
+
+  // Broken-thumbnail fallback → coverColor placeholder (keyed on the uri).
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const coverImage = currentTrack?.coverImage ?? null;
+  const showImage = !!coverImage && failedUri !== coverImage;
 
   const translateY = useSharedValue(64);
 
@@ -35,20 +43,27 @@ export default function MiniPlayer() {
     translateY.value = withTiming(isMiniVisible ? 0 : 64, { duration: 250 });
   }, [isMiniVisible, translateY]);
 
-  // Global error surface — MiniPlayer is mounted once at the root, so this
-  // fires exactly one toast per failed playback attempt.
+  // Global error surface — MiniPlayer is mounted once at the root. Calm (teal)
+  // toast, and a stable dedupeKey so the two error paths for one dead track
+  // (play() catch + status-callback error) collapse to exactly one toast.
   useEffect(() => {
     if (lastError) {
-      useToastStore.getState().show({ message: lastError, type: "error" });
+      useToastStore.getState().show({
+        message: lastError,
+        type: "calm",
+        dedupeKey: lastErrorKey ?? undefined,
+      });
       clearError();
     }
-  }, [lastError, clearError]);
+  }, [lastError, lastErrorKey, clearError]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: translateY.value }],
   }));
 
-  if (!isMiniVisible || !currentTrack) return null;
+  // Show the music bar only on Home ("/"). Hiding it elsewhere does NOT stop
+  // playback — the Audio.Sound lives in playerStore, independent of this bar.
+  if (!isMiniVisible || !currentTrack || pathname !== "/") return null;
 
   const bottomOffset = TAB_BAR_HEIGHT + insets.bottom;
 
@@ -88,11 +103,12 @@ export default function MiniPlayer() {
             backgroundColor: currentTrack.coverColor,
           }}
         >
-          {currentTrack.coverImage ? (
+          {showImage ? (
             <Image
-              source={{ uri: currentTrack.coverImage }}
+              source={{ uri: currentTrack.coverImage! }}
               style={{ width: 48, height: 48 }}
               resizeMode="cover"
+              onError={() => setFailedUri(currentTrack.coverImage ?? null)}
             />
           ) : null}
         </View>

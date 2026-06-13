@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Platform, Pressable, TextInput, View } from "react-native";
+import { Platform, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
 
@@ -7,6 +7,7 @@ import SafeScreen from "@/components/layout/SafeScreen";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Icon from "@/components/ui/Icon";
+import AnimatedPressable from "@/components/ui/Pressable";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
 import { RADIUS, SPACING } from "@/constants/spacing";
@@ -160,10 +161,10 @@ export default function SettingsScreen() {
           justifyContent: "space-between",
         }}
       >
-        <Pressable
+        <AnimatedPressable
           onPress={() => router.back()}
+          haptic="none"
           hitSlop={12}
-          accessibilityRole="button"
           accessibilityLabel="Go back"
           style={{
             width: 36,
@@ -173,7 +174,7 @@ export default function SettingsScreen() {
           }}
         >
           <Icon name="ChevronLeft" size="lg" color={colors.textHigh} />
-        </Pressable>
+        </AnimatedPressable>
         <Text variant="h2" color={colors.textHigh}>
           Settings
         </Text>
@@ -319,8 +320,9 @@ export default function SettingsScreen() {
                   <Text variant="bodySm" color={colors.textMid}>
                     Add an email to set a password.
                   </Text>
-                  <Pressable
+                  <AnimatedPressable
                     onPress={() => router.push("/upgrade-account")}
+                    haptic="none"
                     hitSlop={8}
                     accessibilityRole="link"
                     accessibilityLabel="Add an email and password"
@@ -333,7 +335,7 @@ export default function SettingsScreen() {
                     >
                       Add email →
                     </Text>
-                  </Pressable>
+                  </AnimatedPressable>
                 </>
               ) : (
                 <Text variant="bodySm" color={colors.textMid}>
@@ -383,15 +385,10 @@ export default function SettingsScreen() {
           {(["system", "light", "dark"] as const).map((m) => {
             const active = mode === m;
             return (
-              <Pressable
+              <AnimatedPressable
                 key={m}
-                onPress={() => {
-                  safeHaptic(() =>
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light),
-                  );
-                  setMode(m);
-                }}
-                accessibilityRole="button"
+                onPress={() => setMode(m)}
+                haptic="light"
                 accessibilityState={{ selected: active }}
                 accessibilityLabel={`Use ${m} theme`}
                 style={{
@@ -411,7 +408,7 @@ export default function SettingsScreen() {
                 >
                   {m === "system" ? "System" : m === "light" ? "Light" : "Dark"}
                 </Text>
-              </Pressable>
+              </AnimatedPressable>
             );
           })}
         </View>

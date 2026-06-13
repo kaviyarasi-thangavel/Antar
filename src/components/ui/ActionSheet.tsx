@@ -2,6 +2,7 @@ import { Modal, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import Icon from "@/components/ui/Icon";
+import AnimatedPressable from "@/components/ui/Pressable";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
 import { RADIUS, SPACING } from "@/constants/spacing";
@@ -76,13 +77,13 @@ export default function ActionSheet({
             </Text>
           ) : null}
           {options.map((opt, i) => (
-            <Pressable
+            <AnimatedPressable
               key={i}
               onPress={() => {
                 onClose();
                 setTimeout(opt.onPress, 200);
               }}
-              accessibilityRole="button"
+              haptic="light"
               accessibilityLabel={opt.label}
               style={{
                 flexDirection: "row",
@@ -106,11 +107,11 @@ export default function ActionSheet({
               >
                 {opt.label}
               </Text>
-            </Pressable>
+            </AnimatedPressable>
           ))}
-          <Pressable
+          <AnimatedPressable
             onPress={onClose}
-            accessibilityRole="button"
+            haptic="none"
             accessibilityLabel="Cancel"
             style={{
               marginTop: SPACING.sm,
@@ -123,7 +124,7 @@ export default function ActionSheet({
             <Text variant="bodyEmphasis" color={colors.textMid}>
               Cancel
             </Text>
-          </Pressable>
+          </AnimatedPressable>
         </Pressable>
       </Pressable>
     </Modal>

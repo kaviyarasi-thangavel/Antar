@@ -30,6 +30,7 @@ interface Props {
   autoCapitalize?: TextInputProps["autoCapitalize"];
   autoCorrect?: boolean;
   autoFocus?: boolean;
+  maxLength?: TextInputProps["maxLength"];
   error?: string;
   helperText?: string;
 }
@@ -49,6 +50,7 @@ export default function Input({
   autoCapitalize,
   autoCorrect,
   autoFocus,
+  maxLength,
   error,
   helperText,
 }: Props) {
@@ -114,6 +116,7 @@ export default function Input({
           autoCapitalize={autoCapitalize}
           autoCorrect={autoCorrect}
           autoFocus={autoFocus}
+          maxLength={maxLength}
           style={{
             backgroundColor: colors.bgSurface2,
             borderRadius: RADIUS.lg,

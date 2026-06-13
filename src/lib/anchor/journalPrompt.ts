@@ -42,11 +42,14 @@ Just write the starter. Nothing else.`;
 }
 
 export function buildJournalUserMessage(
-  moodId: MoodId,
+  moodId: MoodId | null,
   promptQuestion: string,
 ): string {
-  const moodContext = MOOD_CONTEXT[moodId];
-  return `I'm ${moodContext}. The reflection prompt is: "${promptQuestion}"
+  // Mood is optional. With one, we prime the starter with that feeling; without,
+  // we ask for a general starter from the prompt alone (never an empty/undefined
+  // mood context that would produce "I'm undefined.").
+  const moodLine = moodId ? `I'm ${MOOD_CONTEXT[moodId]}. ` : "";
+  return `${moodLine}The reflection prompt is: "${promptQuestion}"
 
 Write a 2-4 sentence journal starter in my voice. No greeting, no signoff, no quotation marks.`;
 }

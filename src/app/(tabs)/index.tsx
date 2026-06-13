@@ -1,29 +1,33 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 
 import SafeScreen from "@/components/layout/SafeScreen";
 import Card from "@/components/ui/Card";
+import CheckNetwork from "@/components/ui/CheckNetwork";
 import Icon from "@/components/ui/Icon";
+import AnimatedPressable from "@/components/ui/Pressable";
 import Text from "@/components/ui/Text";
 import MoodTile from "@/components/features/mood/MoodTile";
 import MoodSheet from "@/components/features/mood/MoodSheet";
+import MoodBurst from "@/components/features/mood/MoodBurst";
 import AudioRow from "@/components/features/media/AudioRow";
 import MediaCard from "@/components/features/media/MediaCard";
 import HomeSkeleton from "@/components/skeletons/HomeSkeleton";
 
 import useTheme from "@/hooks/useTheme";
+import { useIsOffline } from "@/stores/networkStore";
 import { useScrollPadding } from "@/hooks/useScrollPadding";
 import { FONTS } from "@/constants/typography";
 import { RADIUS, SPACING } from "@/constants/spacing";
-import { MOODS, getMoodById, type MoodId } from "@/constants/moods";
+import { MOODS, MOOD_FRESHNESS_MS, getMoodById, type MoodId } from "@/constants/moods";
 import { useAuthStore } from "@/stores/authStore";
 import { useMoodStore } from "@/stores/moodStore";
 import { getTimeGreeting } from "@/lib/utils/greeting";
 import { getTodayReflection } from "@/lib/utils/reflection";
 import {
-  getRecommendationsForMood,
+  getAudioTrackForMood,
   getValidVideoRecommendations,
 } from "@/lib/recommendations/content";
 import { getCopingActions } from "@/lib/recommendations/copingActions";
@@ -37,13 +41,6 @@ const MOOD_SECTION_TITLES: Record<MoodId, string> = {
   angry: "Cool it down",
   tired: "Rest & recharge",
 };
-
-function deriveInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0][0].toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
 
 function softAccent(hex: string, alpha = 0.15): string {
   const h = hex.replace("#", "");
@@ -82,22 +79,15 @@ function formatTime(isoString: string): string {
 }
 
 export default function HomeScreen() {
-  const { colors } = useTheme();
+  const { colors, resolvedTheme, setMode } = useTheme();
   const insets = useSafeAreaInsets();
+  const isOffline = useIsOffline();
   const reflection = useMemo(() => getTodayReflection(), []);
   const greeting = useMemo(() => getTimeGreeting(), []);
   const bottomPadding = useScrollPadding();
 
   const profile = useAuthStore((s) => s.profile);
-  const user = useAuthStore((s) => s.user);
   const displayName = profile?.display_name?.trim() || "friend";
-  const initials = displayName === "friend" ? "?" : deriveInitials(displayName);
-
-  console.log("[home] profile state", {
-    displayName,
-    profile,
-    userId: user?.id,
-  });
 
   const [activeMoodSheet, setActiveMoodSheet] = useState<MoodId | null>(null);
   const [viewingLog, setViewingLog] = useState<MoodLog | null>(null);
@@ -115,23 +105,75 @@ export default function HomeScreen() {
     useMoodStore.getState().fetchTodayLogs();
   }, []);
 
-  // Highlight reflects the latest check-in, but clears after 3 hours so the
-  // tile doesn't stay "selected" all day. Computed at render time — no timer.
+  const latestLog = todayLogs[0];
+
+  // Force one re-render exactly when the latest check-in crosses the freshness
+  // window, so the highlight clears on its own (no polling). Data is untouched.
+  const [, setStaleTick] = useState(0);
+  useEffect(() => {
+    if (!latestLog) return;
+    const loggedAt = new Date(latestLog.created_at).getTime();
+    const remaining = loggedAt + MOOD_FRESHNESS_MS - Date.now();
+    if (remaining <= 0) return;
+    const timer = setTimeout(() => setStaleTick((n) => n + 1), remaining + 50);
+    return () => clearTimeout(timer);
+  }, [latestLog]);
+
+  // The most-recent check-in, but only while it's still "fresh". Drives BOTH
+  // the home highlight and the journal hand-off (same MOOD_FRESHNESS_MS).
   const lastSavedMood: MoodId | null = (() => {
-    if (todayLogs.length === 0) return null;
-    const last = todayLogs[0];
-    const loggedAt = new Date(last.created_at).getTime();
-    const threeHoursMs = 3 * 60 * 60 * 1000;
-    if (Date.now() - loggedAt > threeHoursMs) return null;
-    return last.mood_id;
+    if (!latestLog) return null;
+    const loggedAt = new Date(latestLog.created_at).getTime();
+    if (Date.now() - loggedAt > MOOD_FRESHNESS_MS) return null;
+    return latestLog.mood_id;
   })();
+
+  // Manual clear: tapping the active tile dismisses the home highlight (UI
+  // ONLY — the logged check-in stays in history/Supabase). A new check-in
+  // re-enables the highlight.
+  const [highlightDismissed, setHighlightDismissed] = useState(false);
+  useEffect(() => {
+    setHighlightDismissed(false);
+  }, [latestLog?.id]);
+
+  const highlightedMood: MoodId | null = highlightDismissed
+    ? null
+    : lastSavedMood;
+
+  // Fire a mood-aware celebration whenever a NEW mood becomes highlighted
+  // (logging a check-in) — never on mount for an already-recent mood.
+  const [burst, setBurst] = useState<{ mood: MoodId; key: number } | null>(
+    null,
+  );
+  const prevHighlightRef = useRef<MoodId | null>(highlightedMood);
+  useEffect(() => {
+    if (highlightedMood && highlightedMood !== prevHighlightRef.current) {
+      setBurst({ mood: highlightedMood, key: Date.now() });
+    }
+    prevHighlightRef.current = highlightedMood;
+  }, [highlightedMood]);
+
+  // Per-tile layout (relative to the mood-grid wrapper), captured on layout so
+  // the celebration emits from the TAPPED tile's center, not the grid center.
+  const tileLayouts = useRef<
+    Partial<
+      Record<MoodId, { x: number; y: number; width: number; height: number }>
+    >
+  >({});
 
   // Recommendations follow the most recent saved mood, falling back to the
   // dominant mood of today's logs (or calm as a final default).
   const activeMoodForRecs = lastSavedMood ?? dominantMood ?? "calm";
-  const recommendations = useMemo(
-    () => getRecommendationsForMood(activeMoodForRecs),
-    [activeMoodForRecs],
+  // Home audio is mood-matched to the recent (3h-fresh) mood, falling back to
+  // "calm" when there's none — deliberately NOT dominantMood. ONE track, rotated
+  // per day: stable within a day, advances tomorrow.
+  const audioTrack = useMemo(
+    () =>
+      getAudioTrackForMood(
+        lastSavedMood ?? "calm",
+        Math.floor(Date.now() / 86_400_000),
+      ),
+    [lastSavedMood],
   );
   // Stable shuffle: re-rolls only when the active mood changes, so the Watch
   // carousel surfaces variety across visits without reshuffling mid-scroll.
@@ -212,6 +254,21 @@ export default function HomeScreen() {
               {log.note}
             </Text>
           ) : null}
+          {log.pending ? (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: SPACING.xs,
+                marginTop: 4,
+              }}
+            >
+              <Icon name="RefreshCw" size="xs" color={colors.textLow} />
+              <Text variant="caption" color={colors.textLow}>
+                Saving when back online
+              </Text>
+            </View>
+          ) : null}
         </View>
       </Pressable>
     );
@@ -268,11 +325,15 @@ export default function HomeScreen() {
         <View
           style={{ flexDirection: "row", alignItems: "center", gap: SPACING.md }}
         >
-          <Pressable
-            onPress={() => router.push("/(tabs)/profile" as never)}
+          <AnimatedPressable
+            onPress={() => setMode(resolvedTheme === "dark" ? "light" : "dark")}
+            haptic="light"
             hitSlop={8}
-            accessibilityLabel="Open profile"
-            accessibilityRole="button"
+            accessibilityLabel={
+              resolvedTheme === "dark"
+                ? "Switch to light theme"
+                : "Switch to dark theme"
+            }
             style={{
               width: 36,
               height: 36,
@@ -282,10 +343,12 @@ export default function HomeScreen() {
               justifyContent: "center",
             }}
           >
-            <Text variant="h3" color={colors.accentPrimary}>
-              {initials}
-            </Text>
-          </Pressable>
+            <Icon
+              name={resolvedTheme === "dark" ? "Sun" : "Moon"}
+              size="lg"
+              color={colors.accentPrimary}
+            />
+          </AnimatedPressable>
         </View>
       </View>
 
@@ -322,22 +385,57 @@ export default function HomeScreen() {
           marginTop: SPACING.md,
         }}
       >
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            gap: SPACING.md,
-          }}
-        >
-          {MOODS.map((mood) => (
-            <View key={mood.id} style={{ width: "30%" }}>
-              <MoodTile
-                mood={mood}
-                isHighlighted={lastSavedMood === mood.id}
-                onPress={() => setActiveMoodSheet(mood.id)}
-              />
-            </View>
-          ))}
+        <View style={{ position: "relative" }}>
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              gap: SPACING.md,
+            }}
+          >
+            {MOODS.map((mood) => (
+              <View
+                key={mood.id}
+                style={{ width: "30%" }}
+                onLayout={(e) => {
+                  tileLayouts.current[mood.id] = e.nativeEvent.layout;
+                }}
+              >
+                <MoodTile
+                  mood={mood}
+                  isHighlighted={highlightedMood === mood.id}
+                  onPress={() => {
+                    if (highlightedMood === mood.id) {
+                      // Tap the active mood to clear the home highlight (UI
+                      // only — the logged check-in stays in history).
+                      setHighlightDismissed(true);
+                    } else {
+                      setActiveMoodSheet(mood.id);
+                    }
+                  }}
+                />
+              </View>
+            ))}
+          </View>
+          {burst
+            ? (() => {
+                // Emit from the tapped tile's center (falls back to grid-center
+                // only if that tile hasn't reported its layout yet).
+                const l = tileLayouts.current[burst.mood];
+                return (
+                  <MoodBurst
+                    key={burst.key}
+                    color={colors[getMoodById(burst.mood)!.colorKey]}
+                    celebratory={
+                      getMoodById(burst.mood)!.valence === "positive"
+                    }
+                    onDone={() => setBurst(null)}
+                    originX={l ? l.x + l.width / 2 : undefined}
+                    originY={l ? l.y + l.height / 2 : undefined}
+                  />
+                );
+              })()
+            : null}
         </View>
       </View>
 
@@ -413,7 +511,12 @@ export default function HomeScreen() {
               title="Journal"
               subtitle="Record thoughts"
               accessibilityLabel="Open journal"
-              onPress={() => router.push("/(tabs)/journal" as never)}
+              onPress={() => {
+                // Carry the user's recent check-in (null if none in the last
+                // ~3h) so the journal opens pre-filled with it, just this once.
+                useMoodStore.getState().setPendingJournalMood(lastSavedMood);
+                router.push("/(tabs)/journal" as never);
+              }}
             />
           </View>
 
@@ -423,16 +526,16 @@ export default function HomeScreen() {
               title="Anchor"
               subtitle="Reflect together"
               accessibilityLabel="Anchor chat"
-              onPress={() => console.log("[home] chat tile (v2)")}
+              onPress={() => router.push("/(tabs)/chat" as never)}
             />
           </View>
         </View>
       </View>
 
       {/* Support shortcut */}
-      <Pressable
+      <AnimatedPressable
         onPress={() => router.push("/care")}
-        accessibilityRole="button"
+        haptic="none"
         accessibilityLabel="Open support — crisis lines and people in your corner"
         style={{
           marginHorizontal: SPACING["2xl"],
@@ -473,7 +576,7 @@ export default function HomeScreen() {
           </Text>
         </View>
         <Icon name="ChevronRight" size="sm" color={colors.textLow} />
-      </Pressable>
+      </AnimatedPressable>
 
       {/* Today's Timeline */}
       {todayLogs.length > 0 ? (
@@ -520,7 +623,15 @@ export default function HomeScreen() {
         </View>
       ) : null}
 
-      {/* For Your Day */}
+      {/* For Your Day — needs network for remote thumbnails + audio streams */}
+      {isOffline ? (
+        <View style={{ minHeight: 260, marginTop: SPACING.xl }}>
+          <CheckNetwork
+            title="Calming media needs a connection"
+            subtitle="Your moods and notes are still saved offline."
+          />
+        </View>
+      ) : (
       <View style={{ marginTop: SPACING.xl }}>
         <View
           style={{
@@ -551,12 +662,7 @@ export default function HomeScreen() {
             marginTop: SPACING.md,
           }}
         >
-          {recommendations
-            .filter((r) => r.type === "audio")
-            .slice(0, 3)
-            .map((rec) => (
-              <AudioRow key={rec.id} recommendation={rec} />
-            ))}
+          <AudioRow recommendation={audioTrack} />
         </View>
 
         {/* Watch — video posters */}
@@ -597,6 +703,7 @@ export default function HomeScreen() {
           );
         })()}
       </View>
+      )}
 
       <View style={{ height: SPACING["3xl"] }} />
 
@@ -827,9 +934,9 @@ function QuickActionTile({
 }) {
   const { colors } = useTheme();
   return (
-    <Pressable
+    <AnimatedPressable
       onPress={onPress}
-      accessibilityRole="button"
+      haptic="none"
       accessibilityLabel={accessibilityLabel}
       style={{
         aspectRatio: 1,
@@ -869,7 +976,7 @@ function QuickActionTile({
           {subtitle}
         </Text>
       </View>
-    </Pressable>
+    </AnimatedPressable>
   );
 }
 

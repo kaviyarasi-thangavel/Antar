@@ -1,16 +1,13 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { Image, Pressable, StyleSheet, View } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 
 import Text from "@/components/ui/Text";
 import Icon from "@/components/ui/Icon";
 import useTheme from "@/hooks/useTheme";
+import { usePressScale } from "@/hooks/usePressScale";
 import { RADIUS, SPACING } from "@/constants/spacing";
 import { FONTS } from "@/constants/typography";
 import type { Recommendation } from "@/lib/recommendations/content";
@@ -29,19 +26,14 @@ export default function MediaCard({
   onPress,
 }: MediaCardProps) {
   const { colors } = useTheme();
-  const scale = useSharedValue(1);
 
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
+  // Drop a broken remote image so the coverColor placeholder shows
+  // deterministically. Auto-resets if the uri changes (keyed on the uri).
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const showImage =
+    !!recommendation.coverImage && failedUri !== recommendation.coverImage;
 
-  const handlePressIn = useCallback(() => {
-    scale.value = withTiming(0.97, { duration: 100 });
-  }, [scale]);
-
-  const handlePressOut = useCallback(() => {
-    scale.value = withTiming(1, { duration: 100 });
-  }, [scale]);
+  const { animatedStyle, onPressIn, onPressOut } = usePressScale({ to: 0.97 });
 
   const handlePress = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -96,8 +88,8 @@ export default function MediaCard({
   return (
     <Pressable
       onPress={handlePress}
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
       accessibilityRole="button"
       accessibilityLabel={`${recommendation.title}, ${recommendation.duration}, ${recommendation.type}`}
       style={containerStyle}
@@ -108,28 +100,28 @@ export default function MediaCard({
             width: "100%",
             height: "100%",
             position: "relative",
-            backgroundColor:
-              recommendation.coverImage
-                ? colors.bgSurface2
-                : recommendation.coverColor ?? colors.bgSurface2,
+            backgroundColor: showImage
+              ? colors.bgSurface2
+              : recommendation.coverColor ?? colors.bgSurface2,
           },
           animatedStyle,
         ]}
       >
         {/* Cover image (if any) */}
-        {recommendation.coverImage ? (
+        {showImage ? (
           <Image
-            source={{ uri: recommendation.coverImage }}
+            source={{ uri: recommendation.coverImage! }}
             style={StyleSheet.absoluteFillObject}
             resizeMode="cover"
-            onError={(e) =>
+            onError={(e) => {
               console.warn(
                 "[media-image]",
                 recommendation.title,
                 recommendation.coverImage,
                 e.nativeEvent?.error,
-              )
-            }
+              );
+              setFailedUri(recommendation.coverImage ?? null);
+            }}
           />
         ) : null}
 
@@ -140,7 +132,7 @@ export default function MediaCard({
             {
               backgroundColor:
                 recommendation.coverColor ?? colors.bgSurface2,
-              opacity: recommendation.coverImage ? 0.3 : 1,
+              opacity: showImage ? 0.3 : 1,
             },
           ]}
         />
@@ -201,7 +193,8 @@ export default function MediaCard({
 
         {/* Bottom gradient strip with title + duration */}
         <LinearGradient
-          colors={["transparent", "rgba(0,0,0,0.85)"]}
+          colors={["transparent", "rgba(0,0,0,0.55)", "rgba(0,0,0,0.92)"]}
+          locations={[0, 0.55, 1]}
           start={{ x: 0, y: 0 }}
           end={{ x: 0, y: 1 }}
           style={{
@@ -218,14 +211,25 @@ export default function MediaCard({
             variant={titleVariant}
             color={colors.textHigh}
             numberOfLines={2}
-            style={{ paddingRight: playSize + SPACING.sm }}
+            style={{
+              paddingRight: playSize + SPACING.sm,
+              textShadowColor: "rgba(0,0,0,0.75)",
+              textShadowOffset: { width: 0, height: 1 },
+              textShadowRadius: 3,
+            }}
           >
             {recommendation.title}
           </Text>
           <Text
             variant={durationVariant}
             color={colors.textHigh}
-            style={{ marginTop: durationMargin, opacity: 0.85 }}
+            style={{
+              marginTop: durationMargin,
+              opacity: 0.9,
+              textShadowColor: "rgba(0,0,0,0.7)",
+              textShadowOffset: { width: 0, height: 1 },
+              textShadowRadius: 3,
+            }}
           >
             {recommendation.duration}
           </Text>

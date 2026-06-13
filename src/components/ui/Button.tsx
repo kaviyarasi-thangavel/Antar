@@ -5,15 +5,12 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
 
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
+import { usePressScale } from "@/hooks/usePressScale";
 import { RADIUS } from "@/constants/spacing";
 
 type Variant = "primary" | "secondary" | "ghost";
@@ -45,23 +42,13 @@ export default function Button({
   accessibilityLabel,
 }: Props) {
   const { colors } = useTheme();
-  const scale = useSharedValue(1);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
 
   const isInert = disabled || loading;
 
-  const handlePressIn = useCallback(() => {
-    if (isInert) return;
-    scale.value = withTiming(0.97, { duration: 100 });
-  }, [isInert, scale]);
-
-  const handlePressOut = useCallback(() => {
-    if (isInert) return;
-    scale.value = withTiming(1, { duration: 100 });
-  }, [isInert, scale]);
+  const { animatedStyle, onPressIn, onPressOut } = usePressScale({
+    to: 0.97,
+    enabled: !isInert,
+  });
 
   const handlePress = useCallback(() => {
     if (isInert) return;
@@ -107,8 +94,8 @@ export default function Button({
   return (
     <RNPressable
       onPress={handlePress}
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
       disabled={isInert}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityRole="button"

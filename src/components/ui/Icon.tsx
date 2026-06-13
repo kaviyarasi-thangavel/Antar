@@ -23,7 +23,11 @@ export default function Icon({
   const { colors } = useTheme();
   const resolvedColor = color ?? colors.textMid;
 
-  const IconComponent = (LucideIcons as Record<string, React.ComponentType<unknown>>)[name] as
+  // lucide-react-native's module namespace (icons + helpers + types) doesn't
+  // structurally overlap a string-indexed record, so bridge through `unknown`
+  // (TS's sanctioned escape) into a precisely-typed icon map — not `any`.
+  const icons = LucideIcons as unknown as Record<
+    string,
     | React.ComponentType<{
         size?: number;
         color?: string;
@@ -31,7 +35,9 @@ export default function Icon({
         fill?: string;
         accessibilityLabel?: string;
       }>
-    | undefined;
+    | undefined
+  >;
+  const IconComponent = icons[name];
 
   if (!IconComponent) {
     if (__DEV__) {

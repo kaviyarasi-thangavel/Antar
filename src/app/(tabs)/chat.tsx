@@ -8,14 +8,18 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import SafeScreen from "@/components/layout/SafeScreen";
+import CheckNetwork from "@/components/ui/CheckNetwork";
 import Icon from "@/components/ui/Icon";
+import AnimatedPressable from "@/components/ui/Pressable";
 import Text from "@/components/ui/Text";
 import MediaCard from "@/components/features/media/MediaCard";
 import TypingDots from "@/components/features/chat/TypingDots";
 import ChatSkeleton from "@/components/skeletons/ChatSkeleton";
 import useTheme from "@/hooks/useTheme";
+import { useIsOffline } from "@/stores/networkStore";
 import { RADIUS, SPACING } from "@/constants/spacing";
 import { FONTS } from "@/constants/typography";
 import { useAuthStore } from "@/stores/authStore";
@@ -58,6 +62,14 @@ function hexToRgba(hex: string, alpha: number): string {
 export default function ChatScreen() {
   const { colors } = useTheme();
   const userId = useAuthStore((s) => s.user?.id);
+  const isOffline = useIsOffline();
+
+  // The KeyboardAvoidingView sits below the safe-area top inset AND the custom
+  // header, so its frame doesn't start at window-top. Without telling it that
+  // distance, Android's "height" behavior lifts too little and the input bar
+  // stays partly under the keyboard. Offset = top inset + measured header height.
+  const insets = useSafeAreaInsets();
+  const [headerHeight, setHeaderHeight] = useState(0);
 
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -97,9 +109,11 @@ export default function ChatScreen() {
   }, [userId]);
 
   useEffect(() => {
-    if (!userId) return;
+    // Stay put while offline — initSession() would fail and strand the screen.
+    // Re-runs when the connection returns so the chat sets itself up then.
+    if (!userId || isOffline) return;
     initSession();
-  }, [userId, initSession]);
+  }, [userId, isOffline, initSession]);
 
   // Auto-scroll to bottom when messages arrive.
   useEffect(() => {
@@ -310,6 +324,7 @@ export default function ChatScreen() {
     <SafeScreen edges={["top"]}>
       {/* Header */}
       <View
+        onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -348,10 +363,10 @@ export default function ChatScreen() {
             </Text>
           </View>
         </View>
-        <Pressable
+        <AnimatedPressable
           onPress={handleClearChat}
+          haptic="light"
           hitSlop={8}
-          accessibilityRole="button"
           accessibilityLabel="Clear conversation"
           style={{
             width: 40,
@@ -361,11 +376,25 @@ export default function ChatScreen() {
           }}
         >
           <Icon name="Trash2" size="md" color={colors.textMid} />
-        </Pressable>
+        </AnimatedPressable>
       </View>
 
+      {isOffline ? (
+        <CheckNetwork
+          title="Anchor needs a connection"
+          subtitle="I'll be right here when you're back online."
+        />
+      ) : (
       <KeyboardAvoidingView
+        // iOS doesn't resize its window, so it needs padding + the header/inset
+        // offset. Android already resizes for the keyboard
+        // (softwareKeyboardLayoutMode: "resize"); any KAV behavior there fights
+        // that resize and mis-sizes — so disable the KAV on Android and let the
+        // window resize handle it alone.
         behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={
+          Platform.OS === "ios" ? insets.top + headerHeight : 0
+        }
         style={{ flex: 1 }}
       >
         {/* Message list */}
@@ -461,6 +490,7 @@ export default function ChatScreen() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+      )}
 
       {/* Clear-chat confirmation modal */}
       <Modal
@@ -525,9 +555,9 @@ export default function ChatScreen() {
                 marginTop: SPACING.xl,
               }}
             >
-              <Pressable
+              <AnimatedPressable
                 onPress={() => setShowClearConfirm(false)}
-                accessibilityRole="button"
+                haptic="none"
                 accessibilityLabel="Cancel"
                 style={{
                   flex: 1,
@@ -541,10 +571,10 @@ export default function ChatScreen() {
                 <Text variant="bodyEmphasis" color={colors.textHigh}>
                   Cancel
                 </Text>
-              </Pressable>
-              <Pressable
+              </AnimatedPressable>
+              <AnimatedPressable
                 onPress={confirmClearChat}
-                accessibilityRole="button"
+                haptic="light"
                 accessibilityLabel="Clear conversation"
                 style={{
                   flex: 1,
@@ -557,7 +587,7 @@ export default function ChatScreen() {
                 <Text variant="bodyEmphasis" color={colors.bgBase}>
                   Clear
                 </Text>
-              </Pressable>
+              </AnimatedPressable>
             </View>
           </Pressable>
         </Pressable>

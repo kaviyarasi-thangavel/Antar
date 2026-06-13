@@ -1,6 +1,7 @@
 import { Modal, Pressable, View } from "react-native";
 
 import Icon from "@/components/ui/Icon";
+import AnimatedPressable from "@/components/ui/Pressable";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
 import { RADIUS, SPACING } from "@/constants/spacing";
@@ -102,9 +103,9 @@ export default function ConfirmModal() {
                 marginTop: SPACING.xl,
               }}
             >
-              <Pressable
+              <AnimatedPressable
                 onPress={handleCancel}
-                accessibilityRole="button"
+                haptic="none"
                 accessibilityLabel={config.cancelLabel ?? "Cancel"}
                 style={{
                   flex: 1,
@@ -118,10 +119,10 @@ export default function ConfirmModal() {
                 <Text variant="bodyEmphasis" color={colors.textHigh}>
                   {config.cancelLabel ?? "Cancel"}
                 </Text>
-              </Pressable>
-              <Pressable
+              </AnimatedPressable>
+              <AnimatedPressable
                 onPress={handleConfirm}
-                accessibilityRole="button"
+                haptic="light"
                 accessibilityLabel={config.confirmLabel ?? "Confirm"}
                 style={{
                   flex: 1,
@@ -134,7 +135,7 @@ export default function ConfirmModal() {
                 <Text variant="bodyEmphasis" color={colors.bgBase}>
                   {config.confirmLabel ?? "Confirm"}
                 </Text>
-              </Pressable>
+              </AnimatedPressable>
             </View>
           </Pressable>
         ) : null}

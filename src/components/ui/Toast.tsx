@@ -67,6 +67,9 @@ export default function Toast({ config, onDismiss }: ToastProps) {
     warning: { color: colors.accentWarm, icon: "AlertTriangle" },
     info: { color: colors.accentPrimary, icon: "Info" },
     welcome: { color: colors.accentPrimary, icon: "Sparkles" },
+    // Calm media/network errors — teal accent (consistent with CheckNetwork),
+    // never the coral danger color. Keeps the alert affordance, drops the alarm.
+    calm: { color: colors.accentPrimary, icon: "AlertCircle" },
   };
 
   const style = TOAST_STYLES[config.type];

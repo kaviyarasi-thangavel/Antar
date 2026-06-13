@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useFocusEffect } from "expo-router";
 import {
   Image,
   Modal,
@@ -29,12 +30,7 @@ import {
   getRandomPrompt,
   type JournalPrompt,
 } from "@/lib/utils/journalPrompts";
-import {
-  createEntry,
-  deleteEntry,
-  getEntries,
-  type JournalEntry,
-} from "@/lib/supabase/journal";
+import { type JournalEntry } from "@/lib/supabase/journal";
 import { generateText } from "@/lib/anchor/groq";
 import {
   buildJournalSystemPrompt,
@@ -42,6 +38,9 @@ import {
 } from "@/lib/anchor/journalPrompt";
 import { useAuthStore } from "@/stores/authStore";
 import { useConfirmStore } from "@/stores/confirmStore";
+import { useIsOffline } from "@/stores/networkStore";
+import { useJournalStore } from "@/stores/journalStore";
+import { useMoodStore } from "@/stores/moodStore";
 import { useToastStore } from "@/stores/toastStore";
 
 function hexToRgba(hex: string, alpha: number): string {
@@ -104,6 +103,7 @@ export default function JournalScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const userId = useAuthStore((s) => s.user?.id);
+  const isOffline = useIsOffline();
   const bottomPadding = useScrollPadding();
 
   // Compose state
@@ -115,10 +115,11 @@ export default function JournalScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [showRephrase, setShowRephrase] = useState(false);
+  const editorRef = useRef<TextInput>(null);
 
-  // Entries list
-  const [entries, setEntries] = useState<JournalEntry[]>([]);
-  const [isLoadingEntries, setIsLoadingEntries] = useState(true);
+  // Entries list — owned by the journal store (offline queue + sync live there).
+  const entries = useJournalStore((s) => s.entries);
+  const isLoadingEntries = useJournalStore((s) => s.isLoading);
 
   // View modal
   const [viewingEntry, setViewingEntry] = useState<JournalEntry | null>(null);
@@ -129,6 +130,7 @@ export default function JournalScreen() {
 
   function handleUsePrompt() {
     setContent(currentPrompt.question + "\n\n");
+    editorRef.current?.focus();
   }
 
   function handleNextPrompt() {
@@ -137,9 +139,10 @@ export default function JournalScreen() {
   }
 
   async function runGeneration() {
-    if (!selectedMoodId) return;
     setIsGenerating(true);
     const systemPrompt = buildJournalSystemPrompt();
+    // Mood is optional — buildJournalUserMessage handles a null mood by asking
+    // for a general starter from the prompt alone.
     const userMessage = buildJournalUserMessage(
       selectedMoodId,
       currentPrompt.question,
@@ -184,18 +187,13 @@ export default function JournalScreen() {
   }
 
   function handleGenerateWithAI() {
-    if (!selectedMoodId) {
-      useToastStore.getState().show({
-        message: "Pick a mood first to personalize the suggestion.",
-        type: "warning",
-      });
-      return;
-    }
+    // Mood is optional now — generation works with or without one. Only guard
+    // against clobbering an existing draft.
     if (content.trim().length > 0) {
       useConfirmStore.getState().show({
         title: "Replace your draft?",
         message:
-          "AI will write a new starter based on your mood. Your current text will be replaced.",
+          "AI will write a new starter for you. Your current text will be replaced.",
         confirmLabel: "Replace",
         icon: "Sparkles",
         onConfirm: runGeneration,
@@ -207,33 +205,30 @@ export default function JournalScreen() {
 
   function handleSelectMood(moodId: MoodId) {
     safeHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
-    setSelectedMoodId(selectedMoodId === moodId ? null : moodId);
+    // Tapping the active mood clears it (mood is optional). The numbered steps
+    // are visual only — mood is never required to save.
+    setSelectedMoodId((current) => (current === moodId ? null : moodId));
   }
 
   async function handleSave() {
+    // The only requirement is non-empty text. Mood is optional — a mood-less
+    // entry saves fine (mood_id column is nullable).
     if (!userId || content.trim().length < 1) return;
-
-    if (!selectedMoodId) {
-      useToastStore.getState().show({
-        message: "Pick a mood first.",
-        type: "warning",
-      });
-      return;
-    }
 
     setIsSaving(true);
 
-    const { entry, error } = await createEntry(userId, {
-      content: content.trim(),
-      mood_id: selectedMoodId,
-      image_url: null,
-      voice_memo_url: null,
-    });
+    // Offline → queued + shown optimistically (never lost). Online → written
+    // through to Supabase. The store owns both paths and the optimistic prepend.
+    const { error } = await useJournalStore
+      .getState()
+      .addEntry(content.trim(), selectedMoodId, isOffline);
 
     setIsSaving(false);
 
-    if (error || !entry) {
-      console.warn("[journal] create failed", error);
+    // Only a genuine online write failure lands here — the offline path always
+    // succeeds (it enqueues). Keep the draft so the user can retry.
+    if (error) {
+      console.warn("[journal] save failed", error);
       useToastStore.getState().show({
         message: "Couldn't save. Please try again.",
         type: "error",
@@ -248,9 +243,10 @@ export default function JournalScreen() {
     setContent("");
     setSelectedMoodId(null);
     setCurrentPrompt(getRandomPrompt());
-    setEntries((prev) => [entry, ...prev]);
     useToastStore.getState().show({
-      message: "Reflection saved.",
+      message: isOffline
+        ? "Saved. It'll sync when you're back online."
+        : "Reflection saved.",
       type: "success",
     });
   }
@@ -263,7 +259,12 @@ export default function JournalScreen() {
       danger: true,
       icon: "Trash2",
       onConfirm: async () => {
-        const { error } = await deleteEntry(entry.id);
+        // The store routes pending (queued) entries to a queue-removal and
+        // synced entries to a server delete — so a deleted offline entry never
+        // reappears on the next sync.
+        const { error } = await useJournalStore
+          .getState()
+          .deleteEntry(entry.id);
         if (error) {
           console.warn("[journal] delete failed", error);
           useToastStore.getState().show({
@@ -272,7 +273,6 @@ export default function JournalScreen() {
           });
           return;
         }
-        setEntries((prev) => prev.filter((e) => e.id !== entry.id));
         if (viewingEntry?.id === entry.id) setViewingEntry(null);
         useToastStore.getState().show({
           message: "Entry deleted.",
@@ -325,19 +325,20 @@ export default function JournalScreen() {
 
   // ---- effects ----
 
-  const loadEntries = useCallback(async () => {
-    if (!userId) return;
-    setIsLoadingEntries(true);
-    const { entries: list, error } = await getEntries(userId);
-    if (error) console.warn("[journal] load entries failed", error);
-    setEntries(list);
-    setIsLoadingEntries(false);
-  }, [userId]);
+  // Consume a one-time mood carried from the home "Journal" action. Cleared on
+  // read (consume-once), so a carried mood pre-fills only this visit and never
+  // a later/direct journal open. Focus-scoped because the tab stays mounted.
+  useFocusEffect(
+    useCallback(() => {
+      const carried = useMoodStore.getState().consumePendingJournalMood();
+      if (carried) setSelectedMoodId(carried);
+    }, []),
+  );
 
   useEffect(() => {
     if (!userId) return;
-    loadEntries();
-  }, [userId, loadEntries]);
+    void useJournalStore.getState().fetchEntries();
+  }, [userId]);
 
   // Cleanup on unmount: stop any active voice-memo playback (view modal).
   useEffect(() => {
@@ -357,7 +358,6 @@ export default function JournalScreen() {
 
   // ---- render ----
 
-  const charCount = content.length;
   const canSave = content.trim().length >= 1 && !isSaving;
 
   return (
@@ -381,283 +381,242 @@ export default function JournalScreen() {
         <Text variant="h1" color={colors.textHigh}>
           Journal
         </Text>
-        <Pressable
-          onPress={() => console.log("[journal] favorites (placeholder)")}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Favorites"
-          style={{
-            width: 36,
-            height: 36,
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          <Icon name="Heart" size="lg" color={colors.textMid} />
-        </Pressable>
+        {/* Spacer keeps the title centered (favorites heart removed). */}
+        <View style={{ width: 36, height: 36 }} />
       </View>
 
       <View style={{ height: SPACING.xl }} />
 
-      {/* Reflection prompt card */}
+      {/* One compact card — heading → pills → divider → prompt → chips → editor */}
       <View style={{ paddingHorizontal: SPACING["2xl"] }}>
-        <Card tier={2} style={{ padding: SPACING.lg }}>
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: SPACING.sm,
-            }}
-          >
-            <Icon name="Lightbulb" size="sm" color={colors.accentPrimary} />
-            <Text
-              variant="micro"
-              uppercase
-              color={colors.accentPrimary}
-              style={{ letterSpacing: 1.2 }}
-            >
-              Reflection suggestion
-            </Text>
-          </View>
-          <View style={{ height: SPACING.sm }} />
-          <Text
-            variant="bodyLg"
-            color={colors.textHigh}
-            style={{ fontStyle: "italic" }}
-          >
-            “{currentPrompt.question}”
+        <Card tier={2}>
+          {/* Single heading — all explainer chrome removed for compactness. */}
+          <Text variant="bodyEmphasis" color={colors.textHigh}>
+            How are you feeling?
           </Text>
-          <View
-            style={{
-              flexDirection: "row",
-              flexWrap: "wrap",
-              gap: SPACING.sm,
-              marginTop: SPACING.md,
-            }}
-          >
-            <Pressable
-              onPress={handleUsePrompt}
-              accessibilityRole="button"
-              accessibilityLabel="Write about this prompt"
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: SPACING.xs,
-                paddingHorizontal: SPACING.md,
-                paddingVertical: SPACING.sm,
-                borderRadius: RADIUS.full,
-                backgroundColor: hexToRgba(colors.accentPrimary, 0.1),
-              }}
-            >
-              <Icon name="PenLine" size="xs" color={colors.accentPrimary} />
-              <Text
-                variant="bodySm"
-                color={colors.accentPrimary}
-                style={{ fontFamily: FONTS.bodySemibold }}
+
+          {/* Mood pills — 3 per row, two rows. Mood stays OPTIONAL. */}
+          <View style={{ marginTop: SPACING.md, gap: SPACING.sm }}>
+            {[MOODS.slice(0, 3), MOODS.slice(3, 6)].map((row, rowIdx) => (
+              <View
+                key={rowIdx}
+                style={{ flexDirection: "row", gap: SPACING.sm }}
               >
-                Write about this
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={handleNextPrompt}
-              accessibilityRole="button"
-              accessibilityLabel="Show next prompt"
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: SPACING.xs,
-                paddingHorizontal: SPACING.md,
-                paddingVertical: SPACING.sm,
-                borderRadius: RADIUS.full,
-                backgroundColor: colors.bgSurface2,
-                borderWidth: 1,
-                borderColor: colors.borderSubtle,
-              }}
-            >
-              <Icon name="RefreshCw" size="xs" color={colors.textMid} />
-              <Text
-                variant="bodySm"
-                color={colors.textMid}
-                style={{ fontFamily: FONTS.bodySemibold }}
-              >
-                Next question
-              </Text>
-            </Pressable>
-
-            {selectedMoodId ? (
-              <Pressable
-                onPress={handleGenerateWithAI}
-                disabled={isGenerating}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  isGenerating
-                    ? "Generating starter"
-                    : "Generate journal starter with AI"
-                }
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: SPACING.xs,
-                  paddingHorizontal: SPACING.md,
-                  paddingVertical: SPACING.sm,
-                  borderRadius: RADIUS.full,
-                  backgroundColor: hexToRgba(colors.accentWarm, 0.1),
-                  opacity: isGenerating ? 0.6 : 1,
-                }}
-              >
-                {isGenerating ? (
-                  <Spinner size="xs" color={colors.accentWarm} />
-                ) : (
-                  <Icon
-                    name="Sparkles"
-                    size="xs"
-                    color={colors.accentWarm}
-                  />
-                )}
-                <Text
-                  variant="bodySm"
-                  color={colors.accentWarm}
-                  style={{ fontFamily: FONTS.bodySemibold }}
-                >
-                  {isGenerating ? "Generating..." : "Generate with AI"}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </Card>
-      </View>
-
-      <View style={{ height: SPACING.xl }} />
-
-      {/* Mood anchor */}
-      <View style={{ paddingHorizontal: SPACING["2xl"] }}>
-        <Text
-          variant="label"
-          uppercase
-          color={colors.textLow}
-          style={{ letterSpacing: 1 }}
-        >
-          How are you feeling?
-        </Text>
-      </View>
-      <View style={{ height: SPACING.sm }} />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{
-          paddingLeft: SPACING["2xl"],
-          paddingRight: SPACING["2xl"],
-          gap: SPACING.sm,
-        }}
-      >
-        {MOODS.map((mood) => {
-          const isActive = selectedMoodId === mood.id;
-          const moodColor = colors[mood.colorKey];
-          return (
-            <Pressable
-              key={mood.id}
-              onPress={() => handleSelectMood(mood.id)}
-              accessibilityRole="button"
-              accessibilityLabel={`Mood: ${mood.label}`}
-              accessibilityState={{ selected: isActive }}
-              style={{
-                paddingHorizontal: SPACING.md,
-                paddingVertical: SPACING.sm,
-                borderRadius: RADIUS.full,
-                backgroundColor: isActive
-                  ? hexToRgba(moodColor, 0.18)
-                  : "transparent",
-                borderWidth: 1,
-                borderColor: isActive ? moodColor : colors.borderSubtle,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: SPACING.xs,
-              }}
-            >
-              <Icon
-                name={mood.iconName}
-                size="sm"
-                color={isActive ? moodColor : colors.textMid}
-              />
-              <Text
-                variant="bodySm"
-                color={isActive ? colors.textHigh : colors.textMid}
-              >
-                {mood.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
-
-      <View style={{ height: SPACING.xl }} />
-
-      {/* Entry editor */}
-      <View style={{ paddingHorizontal: SPACING["2xl"] }}>
-        <View
-          style={{
-            backgroundColor: colors.bgSurface1,
-            borderRadius: RADIUS.xl,
-            borderWidth: 1,
-            borderColor: colors.borderSubtle,
-            overflow: "hidden",
-          }}
-        >
-          <View
-            style={{
-              paddingHorizontal: SPACING.md,
-              paddingTop: SPACING.md,
-              paddingBottom: SPACING.sm,
-              flexDirection: "row",
-              justifyContent: "space-between",
-              alignItems: "center",
-            }}
-          >
-            <Text
-              variant="micro"
-              uppercase
-              color={colors.textLow}
-              style={{ letterSpacing: 1 }}
-            >
-              Entry content
-            </Text>
-            <Text variant="micro" color={colors.textLow}>
-              {charCount} characters
-            </Text>
+                {row.map((mood) => {
+                  const isActive = selectedMoodId === mood.id;
+                  const moodColor = colors[mood.colorKey];
+                  return (
+                    <Pressable
+                      key={mood.id}
+                      onPress={() => handleSelectMood(mood.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Mood: ${mood.label}`}
+                      accessibilityState={{ selected: isActive }}
+                      style={{
+                        flex: 1,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: SPACING.xs,
+                        paddingHorizontal: SPACING.sm,
+                        paddingVertical: SPACING.sm,
+                        borderRadius: RADIUS.full,
+                        backgroundColor: isActive
+                          ? hexToRgba(moodColor, 0.18)
+                          : "transparent",
+                        // Neutral border on every pill (shape only). Selection
+                        // is shown by the tint — fill + icon/text color — never
+                        // a colored ring (red moods read as an error otherwise).
+                        borderWidth: 1,
+                        borderColor: colors.borderSubtle,
+                      }}
+                    >
+                      <Icon
+                        name={mood.iconName}
+                        size="xs"
+                        color={isActive ? moodColor : colors.textMid}
+                      />
+                      <Text
+                        variant="bodySm"
+                        color={isActive ? colors.textHigh : colors.textMid}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.85}
+                      >
+                        {mood.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
           </View>
 
-          <TextInput
-            value={content}
-            onChangeText={setContent}
-            placeholder="Close your eyes for an instant, exhale slowly, and let your fingers capture whatever thoughts emerge..."
-            placeholderTextColor={colors.textLow}
-            multiline
-            textAlignVertical="top"
-            style={{
-              paddingHorizontal: SPACING.md,
-              paddingVertical: SPACING.sm,
-              minHeight: 140,
-              maxHeight: 240,
-              color: colors.textHigh,
-              fontFamily: FONTS.body,
-              fontSize: 15,
-              lineHeight: 22,
-            }}
-          />
-
+          {/* Subtle divider between mood and the prompt */}
           <View
             style={{
               height: 1,
               backgroundColor: colors.borderSubtle,
-              marginHorizontal: SPACING.md,
+              marginVertical: SPACING.lg,
             }}
           />
 
+          {/* Italic prompt in a quote style */}
           <View
             style={{
-              paddingHorizontal: SPACING.md,
-              paddingVertical: SPACING.sm,
+              marginTop: SPACING.md,
+              paddingLeft: SPACING.md,
+              borderLeftWidth: 2,
+              borderLeftColor: hexToRgba(colors.accentPrimary, 0.5),
+            }}
+          >
+            <Text
+              variant="bodyLg"
+              color={colors.textHigh}
+              style={{ fontStyle: "italic" }}
+            >
+              “{currentPrompt.question}”
+            </Text>
+          </View>
+
+          {/* Chips — row 1: two equal halves; row 2: full-width Generate. */}
+          <View style={{ marginTop: SPACING.md, gap: SPACING.sm }}>
+            {/* Row 1 — Use this prompt + Next question, 50/50 */}
+            <View style={{ flexDirection: "row", gap: SPACING.sm }}>
+              <Pressable
+                onPress={handleUsePrompt}
+                accessibilityRole="button"
+                accessibilityLabel="Use this prompt"
+                style={{
+                  flex: 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: SPACING.xs,
+                  paddingHorizontal: SPACING.sm,
+                  paddingVertical: SPACING.sm,
+                  borderRadius: RADIUS.full,
+                  backgroundColor: hexToRgba(colors.accentPrimary, 0.1),
+                }}
+              >
+                <Icon name="PenLine" size="xs" color={colors.accentPrimary} />
+                <Text
+                  variant="bodySm"
+                  color={colors.accentPrimary}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.9}
+                  style={{ fontFamily: FONTS.bodySemibold }}
+                >
+                  Use this prompt
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={handleNextPrompt}
+                accessibilityRole="button"
+                accessibilityLabel="Show next prompt"
+                style={{
+                  flex: 1,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: SPACING.xs,
+                  paddingHorizontal: SPACING.sm,
+                  paddingVertical: SPACING.sm,
+                  borderRadius: RADIUS.full,
+                  backgroundColor: colors.bgSurface2,
+                  borderWidth: 1,
+                  borderColor: colors.borderSubtle,
+                }}
+              >
+                <Icon name="RefreshCw" size="xs" color={colors.textMid} />
+                <Text
+                  variant="bodySm"
+                  color={colors.textMid}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.9}
+                  style={{ fontFamily: FONTS.bodySemibold }}
+                >
+                  Next question
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Row 2 — Generate with AI, full-width. Always shown; mood optional. */}
+            <Pressable
+              onPress={handleGenerateWithAI}
+              disabled={isGenerating}
+              accessibilityRole="button"
+              accessibilityLabel={
+                isGenerating
+                  ? "Generating starter"
+                  : "Generate journal starter with AI"
+              }
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: SPACING.xs,
+                paddingHorizontal: SPACING.md,
+                paddingVertical: SPACING.sm,
+                borderRadius: RADIUS.full,
+                backgroundColor: hexToRgba(colors.accentWarm, 0.1),
+                opacity: isGenerating ? 0.6 : 1,
+              }}
+            >
+              {isGenerating ? (
+                <Spinner size="xs" color={colors.accentWarm} />
+              ) : (
+                <Icon name="Sparkles" size="xs" color={colors.accentWarm} />
+              )}
+              <Text
+                variant="bodySm"
+                color={colors.accentWarm}
+                numberOfLines={1}
+                style={{ fontFamily: FONTS.bodySemibold }}
+              >
+                {isGenerating ? "Generating..." : "Generate with AI"}
+              </Text>
+            </Pressable>
+          </View>
+          {/* Editor field */}
+          <View
+            style={{
+              marginTop: SPACING.lg,
+              backgroundColor: colors.bgSurface2,
+              borderRadius: RADIUS.lg,
+              borderWidth: 1,
+              borderColor: colors.borderSubtle,
+              overflow: "hidden",
+            }}
+          >
+            <TextInput
+              ref={editorRef}
+              value={content}
+              onChangeText={setContent}
+              placeholder="Close your eyes for an instant, exhale slowly, and let your fingers capture whatever thoughts emerge..."
+              placeholderTextColor={colors.textLow}
+              multiline
+              textAlignVertical="top"
+              style={{
+                paddingHorizontal: SPACING.md,
+                paddingVertical: SPACING.sm,
+                minHeight: 140,
+                maxHeight: 240,
+                color: colors.textHigh,
+                fontFamily: FONTS.body,
+                fontSize: 15,
+                lineHeight: 22,
+              }}
+            />
+          </View>
+
+          {/* Privacy affordance + rephrase */}
+          <View
+            style={{
+              marginTop: SPACING.sm,
               flexDirection: "row",
               justifyContent: "space-between",
               alignItems: "center",
@@ -671,25 +630,16 @@ export default function JournalScreen() {
             >
               Your journal stays private.
             </Text>
-            <View
-              style={{
-                flexDirection: "row",
-                gap: SPACING.lg,
-                alignItems: "center",
-                marginLeft: SPACING.sm,
-              }}
+            <Pressable
+              onPress={handleOpenRephrase}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Rephrase this entry"
             >
-              <Pressable
-                onPress={handleOpenRephrase}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="Rephrase this entry"
-              >
-                <Icon name="Wand2" size="sm" color={colors.textMid} />
-              </Pressable>
-            </View>
+              <Icon name="Wand2" size="sm" color={colors.textMid} />
+            </Pressable>
           </View>
-        </View>
+        </Card>
       </View>
 
       <View style={{ height: SPACING.xl }} />
@@ -859,6 +809,25 @@ export default function JournalScreen() {
                         <Icon name="Mic" size="xs" color={colors.textLow} />
                       ) : null}
                     </View>
+                    {entry.pending ? (
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: SPACING.xs,
+                          marginTop: 4,
+                        }}
+                      >
+                        <Icon
+                          name="RefreshCw"
+                          size="xs"
+                          color={colors.textLow}
+                        />
+                        <Text variant="caption" color={colors.textLow}>
+                          Saving when back online
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 </Pressable>
               );

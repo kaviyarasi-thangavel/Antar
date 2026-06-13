@@ -5,12 +5,10 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import * as Haptics from "expo-haptics";
+
+import { usePressScale } from "@/hooks/usePressScale";
 
 type HapticStrength = "light" | "medium" | "heavy" | "none";
 
@@ -30,6 +28,11 @@ const HAPTIC_MAP: Record<Exclude<HapticStrength, "none">, Haptics.ImpactFeedback
   heavy: Haptics.ImpactFeedbackStyle.Heavy,
 };
 
+// `style` and the press transform are applied to the Pressable node ITSELF, so
+// flex/width/stretch land on the real layout + touch target. This makes the
+// component a true drop-in for any tappable (fixed-size OR flex/full-width).
+const AnimatedPressableBase = Animated.createAnimatedComponent(RNPressable);
+
 export default function Pressable({
   onPress,
   haptic = "light",
@@ -40,21 +43,9 @@ export default function Pressable({
   accessibilityLabel,
   ...rest
 }: Props) {
-  const scale = useSharedValue(1);
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }));
-
-  const handlePressIn = useCallback(() => {
-    if (!scaleOnPress || disabled) return;
-    scale.value = withTiming(0.97, { duration: 100 });
-  }, [scaleOnPress, disabled, scale]);
-
-  const handlePressOut = useCallback(() => {
-    if (!scaleOnPress || disabled) return;
-    scale.value = withTiming(1, { duration: 100 });
-  }, [scaleOnPress, disabled, scale]);
+  const { animatedStyle, onPressIn, onPressOut } = usePressScale({
+    enabled: scaleOnPress && !disabled,
+  });
 
   const handlePress = useCallback(() => {
     if (disabled) return;
@@ -65,19 +56,18 @@ export default function Pressable({
   }, [disabled, haptic, onPress]);
 
   return (
-    <RNPressable
+    <AnimatedPressableBase
       onPress={handlePress}
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
       disabled={disabled}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
+      style={[{ opacity: disabled ? 0.5 : 1 }, style, animatedStyle]}
       {...rest}
     >
-      <Animated.View style={[{ opacity: disabled ? 0.5 : 1 }, style, animatedStyle]}>
-        {children}
-      </Animated.View>
-    </RNPressable>
+      {children}
+    </AnimatedPressableBase>
   );
 }

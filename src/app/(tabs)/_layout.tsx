@@ -13,6 +13,9 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        // The tab scene container otherwise defaults to the navigator's light
+        // theme background → a white flash when switching tabs. Pin it dark.
+        sceneStyle: { backgroundColor: colors.bgBase },
         tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: colors.accentPrimary,
         tabBarInactiveTintColor: colors.textMid,

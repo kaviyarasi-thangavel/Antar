@@ -14,6 +14,7 @@ import Button from "@/components/ui/Button";
 import Icon from "@/components/ui/Icon";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
+import { useIsOffline } from "@/stores/networkStore";
 import { MOODS, type MoodId } from "@/constants/moods";
 import { MOOD_COPY } from "@/lib/recommendations/moodCopy";
 import { getCopingActions } from "@/lib/recommendations/copingActions";
@@ -45,6 +46,7 @@ function safeHaptic(impact: () => Promise<unknown>): void {
 export default function MoodSheet({ moodId, onClose, onSaved }: Props) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const isOffline = useIsOffline();
 
   const [note, setNote] = useState("");
   const [completedActions, setCompletedActions] = useState<string[]>([]);
@@ -75,7 +77,7 @@ export default function MoodSheet({ moodId, onClose, onSaved }: Props) {
     setIsSaving(true);
     const { error } = await useMoodStore
       .getState()
-      .addLog(moodId, note.trim() || null, completedActions);
+      .addLog(moodId, note.trim() || null, completedActions, isOffline);
     setIsSaving(false);
     if (error) {
       console.warn("[mood-sheet] save failed", error);
@@ -101,7 +103,9 @@ export default function MoodSheet({ moodId, onClose, onSaved }: Props) {
   const handleSaveWithoutExtras = async () => {
     if (!moodId || isSaving) return;
     setIsSaving(true);
-    const { error } = await useMoodStore.getState().addLog(moodId, null, []);
+    const { error } = await useMoodStore
+      .getState()
+      .addLog(moodId, null, [], isOffline);
     setIsSaving(false);
     if (error) {
       console.warn("[mood-sheet] save failed", error);

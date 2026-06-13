@@ -5,5 +5,5 @@
 // 3. Confirm app is in Production or test users added in Google Cloud Audience
 // 4. Set googleSignIn: true below
 export const FEATURES = {
-  googleSignIn: true,
+  googleSignIn: false,
 } as const;

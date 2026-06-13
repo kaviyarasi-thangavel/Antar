@@ -1,7 +1,6 @@
-import { View } from "react-native";
-
 import Skeleton from "@/components/ui/Skeleton";
 import { RADIUS, SPACING } from "@/constants/spacing";
+import { View } from "react-native";
 
 export default function JournalSkeleton() {
   return (

@@ -21,6 +21,7 @@ import MoodChart from "@/components/features/profile/MoodChart";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Icon from "@/components/ui/Icon";
+import AnimatedPressable from "@/components/ui/Pressable";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
 import { useScrollPadding } from "@/hooks/useScrollPadding";
@@ -213,10 +214,10 @@ export default function ProfileScreen() {
         <Text variant="h1" color={colors.textHigh}>
           Profile
         </Text>
-        <Pressable
+        <AnimatedPressable
           onPress={() => router.push("/settings")}
+          haptic="none"
           hitSlop={12}
-          accessibilityRole="button"
           accessibilityLabel="Settings"
           style={{
             width: 36,
@@ -226,7 +227,7 @@ export default function ProfileScreen() {
           }}
         >
           <Icon name="Settings" size="lg" color={colors.textMid} />
-        </Pressable>
+        </AnimatedPressable>
       </View>
 
       <View style={{ height: SPACING.xl }} />

@@ -12,6 +12,11 @@ export interface JournalEntry {
   image_url: string | null;
   created_at: string;
   updated_at: string;
+  /**
+   * Client-only flag. Set on optimistic entries that were saved offline and are
+   * still waiting in the local sync queue. Supabase never returns this.
+   */
+  pending?: boolean;
 }
 
 export async function getEntries(
@@ -34,6 +39,7 @@ export async function createEntry(
     mood_id?: MoodId | null;
     image_url?: string | null;
     voice_memo_url?: string | null;
+    created_at?: string;
   },
 ): Promise<{ entry: JournalEntry | null; error: unknown }> {
   const { data, error } = await supabase
@@ -45,6 +51,10 @@ export async function createEntry(
       image_url: entry.image_url || null,
       voice_memo_url: entry.voice_memo_url || null,
       emotion_tags: [],
+      // Offline entries pass their original capture time so a reflection written
+      // offline and synced later keeps its authored date. Online writes omit
+      // this and let the column default (now()) apply.
+      ...(entry.created_at ? { created_at: entry.created_at } : {}),
     })
     .select()
     .single();

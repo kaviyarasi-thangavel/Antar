@@ -1,4 +1,5 @@
 import type { MoodId } from "@/constants/moods";
+import { supabase } from "@/lib/supabase/client";
 
 export interface Recommendation {
   id: string;
@@ -185,6 +186,38 @@ export const RECOMMENDATIONS: Recommendation[] = RAW_RECOMMENDATIONS.map((r) => 
 
 export function getRecommendationsForMood(moodId: MoodId): Recommendation[] {
   return RECOMMENDATIONS.filter((r) => r.moodId === moodId);
+}
+
+/**
+ * One mood-matched audio track for Home, rotated PER DAY. `dayIndex` is
+ * Math.floor(Date.now() / 86_400_000) — stable within a day, advances tomorrow.
+ *
+ * Filenames are GENERATED from a strict, regular pattern (no hand-listed
+ * strings to mistype): audio/{mood}/{mood}-{n}.mp3, n = 1..3 (lowercase,
+ * hyphen, .mp3). The URL is resolved via getPublicUrl (mirrors the avatars
+ * pattern in profiles.ts) — never hand-built. Callers pass the recent mood, or
+ * "calm" as the fallback.
+ */
+export function getAudioTrackForMood(
+  moodId: MoodId,
+  dayIndex: number,
+): Recommendation {
+  const n = (dayIndex % 3) + 1; // 1, 2, or 3
+  const file = `${moodId}-${n}.mp3`; // e.g. anxious-2.mp3
+  const { data } = supabase.storage
+    .from("audio")
+    .getPublicUrl(`${moodId}/${file}`);
+  const title = `${moodId.charAt(0).toUpperCase()}${moodId.slice(1)} ${n}`;
+  return {
+    id: `audio-${moodId}-${n}`,
+    moodId,
+    type: "audio",
+    title,
+    duration: "5 min",
+    audioUrl: data.publicUrl,
+    coverColor: PLACEHOLDER_COVER[moodId],
+    coverImage: MOOD_COVER_IMAGES[moodId],
+  };
 }
 
 // Curation-aware filter. Hides video entries whose youtubeId is still the

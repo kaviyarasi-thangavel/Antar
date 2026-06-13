@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import Animated, {
   cancelAnimation,
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -9,6 +8,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import Icon from "@/components/ui/Icon";
+import { EASING } from "@/constants/motion";
 
 interface SpinnerProps {
   size?: "xs" | "sm" | "md" | "lg";
@@ -20,7 +20,7 @@ export default function Spinner({ size = "sm", color }: SpinnerProps) {
 
   useEffect(() => {
     rotation.value = withRepeat(
-      withTiming(360, { duration: 900, easing: Easing.linear }),
+      withTiming(360, { duration: 900, easing: EASING.linear }),
       -1,
       false,
     );

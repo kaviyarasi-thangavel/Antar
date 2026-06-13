@@ -3,6 +3,7 @@ import { Platform, Pressable } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
+  interpolateColor,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -14,13 +15,24 @@ import * as Haptics from "expo-haptics";
 import Icon from "@/components/ui/Icon";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
+import { usePressScale } from "@/hooks/usePressScale";
 import { RADIUS, SPACING } from "@/constants/spacing";
+import { DURATION } from "@/constants/motion";
 import type { MoodDef } from "@/constants/moods";
 
 interface MoodTileProps {
   mood: MoodDef;
   isHighlighted: boolean;
   onPress: () => void;
+}
+
+function withAlpha(hex: string, alpha: number): string {
+  const h = hex.replace("#", "");
+  if (h.length !== 6) return hex;
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 export default function MoodTile({
@@ -31,37 +43,47 @@ export default function MoodTile({
   const { colors } = useTheme();
   const moodColor = colors[mood.colorKey];
 
-  const pressScale = useSharedValue(1);
+  // Color endpoints precomputed on the JS thread; the worklet just interpolates.
+  const tileBgOn = withAlpha(moodColor, 0.1);
+  const iconBgOff = withAlpha(moodColor, 0.09);
+  const iconBgOn = withAlpha(moodColor, 0.19);
+
+  // Press-scale source comes from the shared hook. We take the RAW `scale`
+  // value (aliased to pressScale) so it can still be COMPOSED with selectPulse
+  // in the single transform below, and reuse the hook's onPressIn (0.94 @
+  // DURATION.press — identical to before). The release stays bespoke: MoodTile
+  // deliberately eases out over 150ms, slower than the hook's 100ms.
+  const { scale: pressScale, onPressIn } = usePressScale({ to: 0.94 });
+  const selectPulse = useSharedValue(1);
   const glowScale = useSharedValue(1);
   const iconFloat = useSharedValue(0);
+  // 0 → unselected, 1 → selected. Animated so color/border fade (no hard snap).
+  const highlight = useSharedValue(isHighlighted ? 1 : 0);
 
-  // Gentle breathing loop — only on the highlighted mood.
   useEffect(() => {
+    highlight.value = withTiming(isHighlighted ? 1 : 0, {
+      duration: 260,
+      easing: Easing.out(Easing.ease),
+    });
     if (isHighlighted) {
+      // Quick, gentle scale pop on becoming selected (~200ms total).
+      selectPulse.value = withSequence(
+        withTiming(1.08, { duration: DURATION.fast, easing: Easing.out(Easing.ease) }),
+        withTiming(1, { duration: 150, easing: Easing.out(Easing.ease) }),
+      );
+      // Soft breathing loop while selected.
       glowScale.value = withRepeat(
         withSequence(
-          withTiming(1.06, {
-            duration: 1800,
-            easing: Easing.inOut(Easing.ease),
-          }),
-          withTiming(1.0, {
-            duration: 1800,
-            easing: Easing.inOut(Easing.ease),
-          }),
+          withTiming(1.06, { duration: 1800, easing: Easing.inOut(Easing.ease) }),
+          withTiming(1.0, { duration: 1800, easing: Easing.inOut(Easing.ease) }),
         ),
         -1,
         false,
       );
       iconFloat.value = withRepeat(
         withSequence(
-          withTiming(-2, {
-            duration: 1800,
-            easing: Easing.inOut(Easing.ease),
-          }),
-          withTiming(0, {
-            duration: 1800,
-            easing: Easing.inOut(Easing.ease),
-          }),
+          withTiming(-2, { duration: 1800, easing: Easing.inOut(Easing.ease) }),
+          withTiming(0, { duration: 1800, easing: Easing.inOut(Easing.ease) }),
         ),
         -1,
         false,
@@ -76,11 +98,7 @@ export default function MoodTile({
       cancelAnimation(glowScale);
       cancelAnimation(iconFloat);
     };
-  }, [isHighlighted, glowScale, iconFloat]);
-
-  const handlePressIn = useCallback(() => {
-    pressScale.value = withTiming(0.94, { duration: 100 });
-  }, [pressScale]);
+  }, [isHighlighted, glowScale, iconFloat, highlight, selectPulse]);
 
   const handlePressOut = useCallback(() => {
     pressScale.value = withTiming(1, { duration: 150 });
@@ -94,21 +112,38 @@ export default function MoodTile({
   }, [onPress]);
 
   const containerStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: pressScale.value }],
+    transform: [{ scale: pressScale.value * selectPulse.value }],
+    backgroundColor: interpolateColor(
+      highlight.value,
+      [0, 1],
+      [colors.bgSurface1, tileBgOn],
+    ),
+    borderColor: interpolateColor(
+      highlight.value,
+      [0, 1],
+      [colors.borderSubtle, moodColor],
+    ),
   }));
 
   const iconWrapStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scale: glowScale.value },
-      { translateY: iconFloat.value },
-    ],
+    backgroundColor: interpolateColor(
+      highlight.value,
+      [0, 1],
+      [iconBgOff, iconBgOn],
+    ),
+    transform: [{ scale: glowScale.value }, { translateY: iconFloat.value }],
   }));
 
   return (
-    <Animated.View style={[{ flex: 1 }, containerStyle]}>
+    <Animated.View
+      style={[
+        { flex: 1, borderRadius: RADIUS.lg, borderWidth: 1 },
+        containerStyle,
+      ]}
+    >
       <Pressable
         onPress={handlePress}
-        onPressIn={handlePressIn}
+        onPressIn={onPressIn}
         onPressOut={handlePressOut}
         accessibilityRole="button"
         accessibilityLabel={`Log mood: ${mood.label}`}
@@ -118,11 +153,6 @@ export default function MoodTile({
           justifyContent: "center",
           paddingVertical: SPACING.md,
           borderRadius: RADIUS.lg,
-          backgroundColor: isHighlighted
-            ? moodColor + "1A"
-            : colors.bgSurface1,
-          borderWidth: 1,
-          borderColor: isHighlighted ? moodColor : colors.borderSubtle,
           gap: SPACING.xs,
         }}
       >
@@ -132,7 +162,6 @@ export default function MoodTile({
               width: 44,
               height: 44,
               borderRadius: 22,
-              backgroundColor: moodColor + (isHighlighted ? "30" : "18"),
               alignItems: "center",
               justifyContent: "center",
             },

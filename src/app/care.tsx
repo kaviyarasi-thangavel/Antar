@@ -14,6 +14,7 @@ import SafeScreen from "@/components/layout/SafeScreen";
 import CareSkeleton from "@/components/skeletons/CareSkeleton";
 import Button from "@/components/ui/Button";
 import Icon from "@/components/ui/Icon";
+import AnimatedPressable from "@/components/ui/Pressable";
 import Input from "@/components/ui/Input";
 import Text from "@/components/ui/Text";
 import useTheme from "@/hooks/useTheme";
@@ -196,10 +197,10 @@ export default function CareScreen() {
     const iconTint =
       tint === "primary" ? colors.accentPrimary : colors.accentWarm;
     return (
-      <Pressable
+      <AnimatedPressable
         key={resource.id}
         onPress={() => handleCallResource(resource)}
-        accessibilityRole="button"
+        haptic="none"
         accessibilityLabel={`Call ${resource.name}`}
         style={{
           flexDirection: "row",
@@ -234,7 +235,7 @@ export default function CareScreen() {
           </Text>
         </View>
         <Icon name="ChevronRight" size="sm" color={colors.textLow} />
-      </Pressable>
+      </AnimatedPressable>
     );
   };
 
@@ -265,10 +266,10 @@ export default function CareScreen() {
           justifyContent: "space-between",
         }}
       >
-        <Pressable
+        <AnimatedPressable
           onPress={() => router.back()}
+          haptic="none"
           hitSlop={12}
-          accessibilityRole="button"
           accessibilityLabel="Go back"
           style={{
             width: 36,
@@ -278,7 +279,7 @@ export default function CareScreen() {
           }}
         >
           <Icon name="ChevronLeft" size="lg" color={colors.textHigh} />
-        </Pressable>
+        </AnimatedPressable>
         <Text variant="h2" color={colors.textHigh}>
           Support
         </Text>
@@ -318,9 +319,9 @@ export default function CareScreen() {
             Call emergency services or someone you trust right now.
           </Text>
           <View style={{ marginTop: SPACING.md }}>
-            <Pressable
+            <AnimatedPressable
               onPress={handleCallEmergency}
-              accessibilityRole="button"
+              haptic="none"
               accessibilityLabel={`Call ${EMERGENCY_NUMBER}`}
               style={{
                 flexDirection: "row",
@@ -342,7 +343,7 @@ export default function CareScreen() {
               <Text variant="button" color={colors.bgBase}>
                 Call {EMERGENCY_NUMBER}
               </Text>
-            </Pressable>
+            </AnimatedPressable>
           </View>
         </View>
       </View>
@@ -406,12 +407,12 @@ export default function CareScreen() {
         ) : (
           <View style={{ gap: SPACING.sm }}>
             {contacts.map((contact) => (
-              <Pressable
+              <AnimatedPressable
                 key={contact.id}
                 onPress={() => handleCallContact(contact)}
                 onLongPress={() => handleDeleteContact(contact)}
                 delayLongPress={400}
-                accessibilityRole="button"
+                haptic="none"
                 accessibilityLabel={`Call ${contact.name}`}
                 accessibilityHint="Long-press to remove"
                 style={{
@@ -452,7 +453,7 @@ export default function CareScreen() {
                   </Text>
                 </View>
                 <Icon name="Phone" size="sm" color={colors.accentPrimary} />
-              </Pressable>
+              </AnimatedPressable>
             ))}
 
             <View style={{ height: SPACING.xs }} />
@@ -585,10 +586,10 @@ export default function CareScreen() {
               fullWidth
             />
             <View style={{ height: SPACING.sm }} />
-            <Pressable
+            <AnimatedPressable
               onPress={closeAddSheet}
+              haptic="none"
               hitSlop={12}
-              accessibilityRole="button"
               accessibilityLabel="Cancel"
               disabled={isSaving}
               style={{
@@ -604,7 +605,7 @@ export default function CareScreen() {
               >
                 Cancel
               </Text>
-            </Pressable>
+            </AnimatedPressable>
           </Pressable>
         </Pressable>
       </Modal>
